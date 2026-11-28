@@ -14,9 +14,7 @@ EXAMPLES = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.
 EDS_STO = os.path.join(EXAMPLES, 'EDS-STO.emd')
 IMAGE = os.path.join(EXAMPLES, 'p1-3-hr3.dm3')
 
-BASIC = {'get_pytemlib_status', 'calculate_electron_wavelength', 'list_supported_file_formats', 'open_tem_file',
-         'list_loaded_datasets', 'get_dataset_info', 'calculate_probe_size',
-         'analyze_diffraction_pattern', 'create_visualization_script', 'get_available_tools'}
+BASIC = {'calculate_electron_wavelength', 'list_supported_file_formats', 'open_tem_file', 'calculate_probe_size'}
 
 
 def call(name, arguments=None):
@@ -38,7 +36,9 @@ def test_the_original_tools_are_still_there_and_every_analysis_function_is_a_too
     analysis = {function.__name__ for function in mcp_analysis.READ_ONLY_TOOLS}
     assert BASIC <= set(tools) and analysis <= set(tools)
     assert len(analysis) == 27 and set(tools) == BASIC | analysis
-    assert not {'open_dataset', 'read_array', 'eels_elemental_ratio'} & set(tools)
+    assert not {'open_dataset', 'read_array', 'eels_elemental_ratio', 'get_available_tools', 'get_pytemlib_status',
+                'list_loaded_datasets', 'get_dataset_info', 'analyze_diffraction_pattern',
+                'create_visualization_script'} & set(tools)
 
 
 def test_analysis_tools_are_marked_read_only_and_keep_their_arguments():
@@ -51,23 +51,12 @@ def test_analysis_tools_are_marked_read_only_and_keep_their_arguments():
     assert schema['properties']['include_curves']['default'] is False
 
 
-def test_the_tool_list_names_every_tool():
-    text = call('get_available_tools').content[0].text
-    for name in listed():
-        assert f'- {name} - ' in text, name
-
-
 def test_open_tem_file_reports_the_datasets_instead_of_failing():
     text = call('open_tem_file', {'filename': EDS_STO}).content[0].text
     assert text.startswith('Successfully opened') and 'SuperX: EDS_SuperX (SPECTRUM)' in text and 'Error' not in text
     assert 'File not found' in call('open_tem_file', {'filename': os.path.join(EXAMPLES, 'missing.dm3')}).content[0].text
-    info = call('get_dataset_info', {'filename': EDS_STO, 'dataset_key': 'SuperX'}).content[0].text
-    assert 'Data type: SPECTRUM' in info  # a file opened by either set of tools is known to both
-
-
-def test_a_file_read_by_an_analysis_tool_is_known_to_the_old_ones():
-    assert 'error' not in call('image_fft', {'dataset': IMAGE, 'max_side': 64}).structured_content
-    assert IMAGE in call('list_loaded_datasets').content[0].text
+    assert 'Dimension 0: energy_scale (eV)' in text
+    assert 'error' not in call('eds_find_peaks', {'dataset': f'{EDS_STO}#SuperX'}).structured_content
 
 
 def test_a_tool_returns_structured_content_and_the_same_as_json_text():

@@ -85,16 +85,14 @@ class UnknownKeyReply(Middleware):
 # The basic tools come from pyTEMlib, which marks none, so they are named here too.
 # A test fails when a tool is in neither set.
 READ_ONLY = frozenset({
-    "get_pytemlib_status", "calculate_electron_wavelength", "list_supported_file_formats", "open_tem_file",
-    "list_loaded_datasets", "get_dataset_info", "calculate_probe_size",
-    "analyze_diffraction_pattern", "create_visualization_script", "get_available_tools",
+    "calculate_electron_wavelength", "list_supported_file_formats", "open_tem_file", "calculate_probe_size",
     "analysis_job_status", "analysis_job_results", "map_info", "list_maps", "get_region", "read_map_block", "list_pois",
     "list_scorers", "list_tiles", "to_stage", "find_features", "to_pixel", "image_info", "list_placements",
     "list_annotations", "annotation_history", "match_tiles",
 })
 READ_ONLY = READ_ONLY | frozenset(tool.__name__ for tool in _ANALYSIS_TOOLS)  # pyTEMlib's analysis tools only compute
 WRITES = frozenset({
-    "assemble_map", "collect_map_run", "score_map", "analysis_job_abort", "add_poi", "jobs_envelope", "place_image",
+    "assemble_map", "collect_map_run", "score_map", "analysis_job_abort", "add_poi", "place_image",
     "annotate", "edit_annotation", "delete_annotation", "restore_annotation",
 })
 if {"segment_sam", "find_atoms_blobnet"} <= {tool.__name__ for tool in _ANALYSIS_TOOLS}:  # learned_tools adds these

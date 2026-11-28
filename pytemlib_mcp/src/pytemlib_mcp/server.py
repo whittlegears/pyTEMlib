@@ -2,7 +2,7 @@
 MCP Server for pyTEMlib - Transmission Electron Microscopy Data Analysis
 
 This server provides MCP tools for analyzing TEM data using the pyTEMlib library.
-It exposes key functionalities for file I/O, data analysis, and visualization.
+It exposes key functionalities for file I/O and data analysis.
 """
 
 import argparse
@@ -11,7 +11,6 @@ import json
 import os
 import sys
 import traceback
-from typing import List
 
 from fastmcp import FastMCP
 from fastmcp.tools import ToolResult
@@ -20,7 +19,6 @@ from fastmcp.utilities.types import Image
 from pytemlib_mcp.defaults import HOST, MCP_PATH, PORT
 
 try:
-    import pyTEMlib as pytem
     from pyTEMlib import utilities
     PYTEMLIB_AVAILABLE = True
 except ImportError as e:
@@ -29,26 +27,10 @@ except ImportError as e:
 
 mcp = FastMCP("pyTEMlib-MCP")
 
-# Global state for loaded datasets: file name as given -> {key: sidpy.Dataset}.
-# It is the registry of pytemlib_mcp.analysis, so a file opened by either set of tools is known to both.
 if PYTEMLIB_AVAILABLE:
     from pytemlib_mcp import analysis as mcp_analysis
-    loaded_datasets = mcp_analysis.loaded_datasets
 else:
     mcp_analysis = None
-    loaded_datasets = {}
-
-@mcp.tool()
-def get_pytemlib_status() -> str:
-    """Check if pyTEMlib is properly loaded and available."""
-    if not PYTEMLIB_AVAILABLE:
-        return "pyTEMlib is not available. Please ensure it's properly installed."
-
-    try:
-        version = getattr(pytem, '__version__', 'unknown')
-        return f"pyTEMlib v{version} is loaded and ready. Available modules: file_tools, utilities, image_tools, eels_tools, eds_tools, crystal_tools, diffraction_tools, probe_tools, graph_tools"
-    except Exception as e:
-        return f"pyTEMlib loaded but error checking version: {str(e)}"
 
 @mcp.tool()
 def calculate_electron_wavelength(voltage: float, unit: str = "nm") -> str:
@@ -87,13 +69,12 @@ def list_supported_file_formats() -> str:
 
 @mcp.tool()
 def open_tem_file(filename: str) -> str:
-    """Open a TEM data file and load its datasets.
+    """Open a TEM data file and describe its datasets: key, title, data type, shape and dimensions (name, units).
 
     Parameters:
     - filename: Path to the TEM data file
 
-    Returns the keys, titles, types and shapes of the datasets in the file.
-    open_dataset returns the same as structured data.
+    An analysis tool's dataset argument for one of them is "<filename>#<key>".
     """
     if not PYTEMLIB_AVAILABLE:
         return "pyTEMlib not available"
@@ -111,60 +92,14 @@ def open_tem_file(filename: str) -> str:
             result += f"- {key}: {dataset.title} ({dataset.data_type.name})\n"
             if hasattr(dataset, 'shape'):
                 result += f"  Shape: {dataset.shape}\n"
+            for i in range(dataset.ndim):
+                axis = dataset._axes[i]
+                result += f"  Dimension {i}: {axis.name} ({axis.units})\n"
         return result
     except mcp_analysis.AnalysisError as e:
         return f"Error opening file: {e.message}"
     except Exception as e:
         return f"Error opening file: {str(e)}\n{traceback.format_exc()}"
-
-@mcp.tool()
-def list_loaded_datasets() -> str:
-    """List all currently loaded datasets from opened files."""
-    if not loaded_datasets:
-        return "No datasets currently loaded. Use open_tem_file() to load data."
-
-    result = "Loaded datasets:\n"
-    for filename, datasets in loaded_datasets.items():
-        result += f"\nFile: {filename}\n"
-        for key, dataset in datasets.items():
-            result += f"  - {key}: {dataset.title}\n"
-
-    return result
-
-@mcp.tool()
-def get_dataset_info(filename: str, dataset_key: str) -> str:
-    """Get detailed information about a specific dataset.
-
-    Parameters:
-    - filename: The file containing the dataset
-    - dataset_key: The key/name of the dataset
-    """
-    if filename not in loaded_datasets:
-        return f"File {filename} not loaded. Use open_tem_file() first."
-
-    datasets = loaded_datasets[filename]
-    if dataset_key not in datasets:
-        available_keys = list(datasets.keys())
-        return f"Dataset '{dataset_key}' not found. Available: {available_keys}"
-
-    dataset = datasets[dataset_key]
-
-    result = f"Dataset: {dataset_key}\n"
-    result += f"Title: {dataset.title}\n"
-    result += f"Data type: {dataset.data_type.name}\n"
-
-    if hasattr(dataset, 'shape'):
-        result += f"Shape: {dataset.shape}\n"
-
-    if hasattr(dataset, 'dimensions'):
-        result += "Dimensions:\n"
-        for i, dim in enumerate(dataset.dimensions):
-            result += f"  {i}: {dim.name} ({dim.units})\n"
-
-    if hasattr(dataset, 'metadata') and dataset.metadata:
-        result += f"Metadata keys: {list(dataset.metadata.keys())}\n"
-
-    return result
 
 @mcp.tool()
 def calculate_probe_size(voltage: float, convergence_angle_mrad: float) -> str:
@@ -187,80 +122,7 @@ def calculate_probe_size(voltage: float, convergence_angle_mrad: float) -> str:
     except Exception as e:
         return f"Error calculating probe size: {str(e)}"
 
-@mcp.tool()
-def analyze_diffraction_pattern(filename: str, dataset_key: str) -> str:
-    """Report the shape and intensity range of a loaded 2-D diffraction pattern.
-
-    Parameters:
-    - filename: File containing the diffraction data
-    - dataset_key: Key of the diffraction dataset
-    """
-    if not PYTEMLIB_AVAILABLE:
-        return "pyTEMlib not available"
-
-    if filename not in loaded_datasets:
-        return f"File {filename} not loaded."
-
-    datasets = loaded_datasets[filename]
-    if dataset_key not in datasets:
-        return f"Dataset {dataset_key} not found."
-
-    try:
-        dataset = datasets[dataset_key]
-
-        if len(dataset.shape) != 2:
-            return f"Dataset {dataset_key} is not a 2D diffraction pattern (shape: {dataset.shape})"
-
-        result = f"Diffraction pattern analysis for {dataset_key}:\n"
-        result += f"Shape: {dataset.shape}\n"
-        result += f"Data range: {dataset.min():.3f} to {dataset.max():.3f}\n"
-        result += "\nNote: Full diffraction analysis requires additional parameters (camera length, voltage, etc.)"
-
-        return result
-
-    except Exception as e:
-        return f"Error analyzing diffraction pattern: {str(e)}"
-
-@mcp.tool()
-def create_visualization_script(filename: str, dataset_key: str) -> str:
-    """Generate Python code that reopens a loaded dataset and plots it with sidpy.
-
-    Parameters:
-    - filename: File containing the dataset
-    - dataset_key: Key of the dataset to visualize
-    """
-    if filename not in loaded_datasets:
-        return f"File {filename} not loaded."
-    if dataset_key not in loaded_datasets[filename]:
-        return f"Dataset {dataset_key} not found."
-    return (
-        "import matplotlib.pyplot as plt\n"
-        "from pytemlib_mcp import analysis\n\n"
-        f"dataset = analysis.resolve({f'{filename}#{dataset_key}'!r})\n"
-        "dataset.plot()\n"
-        "plt.show()\n"
-    )
-
-# The first tools of this server, in the order they have always been listed.
-BASIC_TOOLS = [
-    "get_pytemlib_status - Check if pyTEMlib is loaded",
-    "calculate_electron_wavelength - Calculate electron wavelength",
-    "list_supported_file_formats - Show supported file formats",
-    "open_tem_file - Open TEM data files",
-    "list_loaded_datasets - List currently loaded datasets",
-    "get_dataset_info - Get detailed dataset information",
-    "calculate_probe_size - Calculate electron probe size",
-    "analyze_diffraction_pattern - Analyze diffraction patterns",
-    "create_visualization_script - Generate visualization code",
-    "get_available_tools - List all available tools",
-]
-
 READ_ONLY_HINT = {"readOnlyHint": True}
-ANALYSIS_TOOLS: List[str] = []
-
-
-def _first_line(function) -> str:
-    return (function.__doc__ or "").strip().split("\n")[0].rstrip(".")
 
 
 def _register_analysis_tool(function):
@@ -278,19 +140,12 @@ def _register_analysis_tool(function):
         return result
 
     mcp.tool(annotations=READ_ONLY_HINT)(run)
-    ANALYSIS_TOOLS.append(f"{function.__name__} - {_first_line(function)}")
 
 
 if PYTEMLIB_AVAILABLE:
     # Each takes a dataset reference ("path" or "path#key"), returns a dict, and refuses with {"error": {"code", "message"}}.
     for _function in mcp_analysis.READ_ONLY_TOOLS:
         _register_analysis_tool(_function)
-
-
-@mcp.tool()
-def get_available_tools() -> str:
-    """List all available MCP tools for pyTEMlib."""
-    return "Available pyTEMlib MCP Tools:\n" + "\n".join(f"- {tool}" for tool in BASIC_TOOLS + ANALYSIS_TOOLS)
 
 
 def main(argv=None):

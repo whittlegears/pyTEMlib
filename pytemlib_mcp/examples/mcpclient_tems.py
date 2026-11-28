@@ -120,4 +120,4 @@ if __name__ == "__main__":
     with RemoteMCPClient() as client:
         print("Initialized:", client.initialize())
         print("Available tools:", client.list_tools())
-        print("Tool result:", client.call_tool("get_pytemlib_status", {}))
+        print("Tool result:", client.call_tool("calculate_electron_wavelength", {"voltage": 200000}))

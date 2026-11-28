@@ -81,12 +81,6 @@ SCORERS.register(BaselineScorer)
 _REGISTERED: "weakref.WeakKeyDictionary[FastMCP, MapTools]" = weakref.WeakKeyDictionary()
 
 
-def _loads(request: str | dict) -> dict:
-    if isinstance(request, dict):
-        return request
-    return json.loads(request) if request.strip().startswith("{") else {"id": request.strip()}
-
-
 def eds_pois(run, placement) -> list[dict]:
     """A point of interest for every EDS point spectrum of a run (its ``spectrum_keys``), where on its tile it was taken.
 
@@ -632,7 +626,6 @@ class MapTools:
         self._register_view_tools(mcp)
         self._register_poi_tools(mcp)
         self._register_listing_tools(mcp)
-        self._register_envelope_tool(mcp)
 
     def _register_stitch_tools(self, mcp: FastMCP) -> None:
         """Add the tools that gather a run and stitch it."""
@@ -660,7 +653,7 @@ class MapTools:
             eds_pois: mark every EDS point spectrum of the run as a point of interest linked to it.
             scan_linear: optional 2 x 2 calibration of the scan's shared stretch and turn for this scan setting (a large
             map's stitching.scan_linear.matrix); without it the map measures its own, which needs a large map.
-            Returns a job_id; poll analysis_job_status, then analysis_job_results gives result_keys.map.
+            Returns a job_id; the finished job's results give result_keys.map.
             """
             plan = {"task": "assemble_map", "run": run, "refine": refine, "max_drift_m_per_s": max_drift_m_per_s, "eds_pois": eds_pois}
             if stage_sigma_m is not None:
@@ -724,7 +717,7 @@ class MapTools:
             scorer: one of list_scorers(). top_k: how many points of interest to add.
             window_m: side of a square region in metres (default: a sixth of the map, so about 6 x 6 candidate regions).
             tag: optional; scoring again with the same tag replaces the regions it added before (safe to retry).
-            Returns a job_id; analysis_job_results(job_id).summary.added_pois lists the new points.
+            Returns a job_id; the finished job's results list the new points in summary.added_pois.
             """
             plan = {"task": "score_map", "map": map, "scorer": scorer, "top_k": top_k}
             if tag:
@@ -886,19 +879,3 @@ class MapTools:
                 "total": len(info),
                 "tiles": [{"index": int(info.index[k]), "stage_xy_m": [float(v) for v in info.stage_xy_m[k]], "shape": [int(v) for v in info.shapes[k]]} for k in shown],
             }
-
-    def _register_envelope_tool(self, mcp: FastMCP) -> None:
-        """Add the generic job envelope tool."""
-        tools = self
-
-        @mcp.tool()
-        def jobs_envelope(verb: str, request: str) -> dict[str, Any]:
-            """Generic job envelope for other clients: verb is reserve, start, status, abort, results or release; request is its JSON."""
-            body = _loads(request)
-            if verb == "reserve":
-                return tools.jobs.reserve(body.get("plan", {}), body.get("caller"))
-            if verb in {"start", "release"}:
-                return getattr(tools.jobs, verb)(body.get("reservation_id", body.get("id", "")))
-            if verb in {"status", "abort", "results"}:
-                return getattr(tools.jobs, verb)(body.get("job_id", body.get("id", "")))
-            return tools.jobs.error("bad_request", f"unknown verb {verb!r}")
